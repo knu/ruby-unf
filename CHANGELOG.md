@@ -1,3 +1,10 @@
+## 0.2.1 (2026-12-28)
+
+Features:
+
+  - Keep a separate normalizer in each Ractor when RactorLocalSingleton is
+    available. On Ruby 4.1, this works with String#unicode_normalize.
+
 ## 0.2.0 (2024-08-18)
 
 Features:

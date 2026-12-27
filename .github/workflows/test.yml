@@ -7,20 +7,19 @@ jobs:
     uses: ruby/actions/.github/workflows/ruby_versions.yml@master
     with:
       engine: cruby
-      min_version: 3.2
+      min_version: '3.3'
 
   build:
     needs: ruby-versions
     name: build (${{ matrix.ruby_engine }} / ${{ matrix.ruby_version || 'latest' }} / ${{ matrix.os }})
     strategy:
+      fail-fast: false
       matrix:
         os:
           - ubuntu-latest
         ruby_engine:
           - ruby
         ruby_version:
-          - '2.0'
-          - '2.7'
           - '${{ fromJson(needs.ruby-versions.outputs.versions) }}'
         include:
           - { os: ubuntu-latest,  ruby_engine: jruby, ruby_version: '' }

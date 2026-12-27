@@ -6,6 +6,8 @@ on:
       - .github/workflows/publish-gem.yml
       - .github/workflows/actions.lock
   push:
+    branches:
+      - master
     tags:
       - 'v*'
 
