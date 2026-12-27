@@ -1,0 +1,129 @@
+name: Publish gem to RubyGems.org
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/publish-gem.yml
+      - .github/workflows/actions.lock
+  push:
+    tags:
+      - 'v*'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+  queue: max
+
+permissions:
+  contents: read
+
+jobs:
+  verify-actions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@v2.24.1
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify action lockfile
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh extension install github/gh-actions-lock --pin v0.5.1
+          gh actions-lock --verify .github/workflows/publish-gem.yml
+
+  build:
+    needs: verify-actions
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        ruby: ['4.1', jruby]
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@v2.24.1
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@v1.349.0
+        with:
+          ruby-version: ${{ matrix.ruby }}
+
+      - name: Install build dependencies
+        run: bundle install --jobs 4 --retry 3
+      - name: Test and build gem
+        run: bundle exec rake test build
+
+      - name: Upload gems
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: gem-${{ matrix.ruby }}
+          path: pkg/*.gem
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: >-
+      github.repository == 'knu/ruby-unf' &&
+      github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      id-token: write
+    environment:
+      name: rubygems.org
+      url: https://rubygems.org/gems/unf/versions/${{ steps.verify.outputs.version }}
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@v2.24.1
+        with:
+          egress-policy: audit
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@v1.349.0
+        with:
+          ruby-version: '4.1'
+          bundler-cache: false
+      - name: Download built gems
+        uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: gem-*
+          path: pkg
+
+      - name: Verify gem artifacts and tag
+        id: verify
+        env:
+          EXPECTED_GEM: unf
+          EXPECTED_PLATFORMS: java ruby
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          ruby -rrubygems/package <<'RUBY'
+          tag = ENV.fetch("RELEASE_TAG")
+          version = tag.delete_prefix("v")
+          abort "Invalid release tag: #{tag}" unless /\Av[0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9A-Za-z]+)*\z/.match?(tag)
+          specs = Dir.glob("pkg/*/*.gem").map { |path| Gem::Package.new(path).spec }
+          expected = ENV.fetch("EXPECTED_PLATFORMS").split.sort
+          abort "Unexpected gem platforms" unless specs.map { |spec| spec.platform.to_s }.sort == expected
+          abort "Gem name or version does not match the release" unless specs.all? { |spec|
+            spec.name == ENV.fetch("EXPECTED_GEM") && spec.version.to_s == version
+          }
+          File.open(ENV.fetch("GITHUB_OUTPUT"), "a") { |output| output.puts "version=#{version}" }
+          RUBY
+
+      - name: Authenticate to RubyGems.org
+        uses: rubygems/configure-rubygems-credentials@v2.2.0
+
+      - name: Publish gems
+        run: |
+          set -euo pipefail
+          for path in pkg/*/*.gem; do
+            gem push "$path"
+          done
