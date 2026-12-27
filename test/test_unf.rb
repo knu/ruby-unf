@@ -3,19 +3,32 @@ require 'helper'
 require 'pathname'
 
 class TestUNF < Test::Unit::TestCase
-  test "normalize through a Ractor-local singleton on Ruby 4.1" do
-    omit("Ractor-safe unicode_normalize requires Ruby 4.1") if Gem::Version.new(RUBY_VERSION) < Gem::Version.new("4.1")
-
+  test "reuse a separate normalizer in each Ractor" do
     main_id = UNF::Normalizer.instance.object_id
-    worker = Ractor.new do
+    omit("RactorLocalSingleton and Ractor#value are required") unless defined?(RactorLocalSingleton) && Ractor.method_defined?(:value)
+
+    id, reused = Ractor.new do
       instance = UNF::Normalizer.instance
-      [instance.object_id, instance.equal?(UNF::Normalizer.instance),
-       UNF::Normalizer.normalize("e\u0301", :nfc)]
-    end
-    id, reused, normalized = worker.value
+      [instance.object_id, instance.equal?(UNF::Normalizer.instance)]
+    end.value
 
     assert_not_equal main_id, id
     assert_equal true, reused
+  end
+
+  test "normalize inside a Ractor when Ruby's Unicode normalizer supports it" do
+    UNF::Normalizer.instance
+    omit("RactorLocalSingleton and Ractor#value are required") unless defined?(RactorLocalSingleton) && Ractor.method_defined?(:value)
+
+    supported = Ractor.new do
+      "e\u0301".unicode_normalize(:nfc)
+      true
+    rescue Ractor::IsolationError
+      false
+    end.value
+    omit("String#unicode_normalize is not Ractor-safe on this Ruby build") unless supported
+
+    normalized = Ractor.new { UNF::Normalizer.normalize("e\u0301", :nfc) }.value
     assert_equal "é", normalized
   end
 
