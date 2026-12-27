@@ -3,6 +3,22 @@ require 'helper'
 require 'pathname'
 
 class TestUNF < Test::Unit::TestCase
+  test "normalize through a Ractor-local singleton on Ruby 4.1" do
+    omit("Ractor-safe unicode_normalize requires Ruby 4.1") if Gem::Version.new(RUBY_VERSION) < Gem::Version.new("4.1")
+
+    main_id = UNF::Normalizer.instance.object_id
+    worker = Ractor.new do
+      instance = UNF::Normalizer.instance
+      [instance.object_id, instance.equal?(UNF::Normalizer.instance),
+       UNF::Normalizer.normalize("e\u0301", :nfc)]
+    end
+    id, reused, normalized = worker.value
+
+    assert_not_equal main_id, id
+    assert_equal true, reused
+    assert_equal "é", normalized
+  end
+
   test "raise ArgumentError if an unknown normalization form is given" do
     normalizer = UNF::Normalizer.instance
     assert_raises(ArgumentError) { normalizer.normalize("が", :nfck) }

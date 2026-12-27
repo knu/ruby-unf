@@ -8,12 +8,13 @@ end
 # UTF-8 string normalizer class.  Implementations may vary depending
 # on the platform.
 class UNF::Normalizer
-  include Singleton
+  include(defined?(RactorLocalSingleton) ? RactorLocalSingleton : Singleton)
 
   class << self
     # :singleton-method: instance
     #
-    # Returns a singleton normalizer instance.
+    # Returns a singleton normalizer instance local to the current Ractor
+    # when RactorLocalSingleton is available.
 
     # :singleton-method: new
     #
